@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Мониторинг и управление IT-инфраструктурой предприятия</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <span class="dot"></span>
+            <div>
+                <h1>Enterprise IT Monitor</h1>
+                <p>Система мониторинга и управления IT-инфраструктурой крупного предприятия</p>
+            </div>
+        </div>
+        <div class="header-links">
+            <a href="http://localhost:3000/d/enterprise-it" target="_blank" class="btn btn-primary">Grafana Дашборд</a>
+            <a href="http://localhost:9090/targets" target="_blank" class="btn btn-secondary">Prometheus</a>
+            <a href="http://localhost:9093" target="_blank" class="btn btn-secondary">Alertmanager</a>
+        </div>
+    </header>
+
+    <main class="container">
+        <section class="status-banner">
+            <div>
+                <strong>Состояние кластера:</strong> <span id="cluster-status" class="badge badge-ok">Загрузка...</span>
+                <span class="meta">Реплика API: <code id="replica-host">—</code></span>
+            </div>
+            <button onclick="refreshAll()" class="btn btn-sm">Обновить данные</button>
+        </section>
+
+        <section class="grid-cards" id="service-cards">
+            <!-- Заполняется через JS -->
+        </section>
+
+        <section class="panel load-panel">
+            <div class="panel-header">
+                <h2>Эмуляция нагрузки и проверка контура оповещений (Prometheus → Alertmanager → Webhook)</h2>
+            </div>
+            <div class="load-controls">
+                <div>
+                    Текущая модельная загрузка CPU кластера:
+                    <strong id="sim-cpu-value" class="cpu-readout">24.5%</strong>
+                    <span class="hint">(порог срабатывания критического алерта: &gt; 80% в течение 15 с)</span>
+                </div>
+                <div class="btn-group">
+                    <button onclick="setCpuLoad(25)" class="btn btn-ok">Штатная нагрузка (25%)</button>
+                    <button onclick="setCpuLoad(94)" class="btn btn-danger">Перегрузка CPU (94% — вызвать алерт)</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-header">
+                <h2>Реестр узлов IT-инфраструктуры (CMDB / PostgreSQL)</h2>
+                <button onclick="toggleForm()" class="btn btn-primary btn-sm">+ Добавить сервер</button>
+            </div>
+
+            <form id="add-node-form" class="add-form hidden" onsubmit="addNode(event)">
+                <input type="text" id="hostname" placeholder="Имя хоста (напр. srv-web-03.corp.local)" required>
+                <input type="text" id="ip_address" placeholder="IP-адрес (напр. 10.10.1.33)" required>
+                <input type="text" id="role" placeholder="Назначение (напр. Веб-сервер портала)" required>
+                <select id="environment">
+                    <option value="production">production</option>
+                    <option value="staging">staging</option>
+                    <option value="development">development</option>
+                </select>
+                <input type="number" id="cpu_cores" value="8" min="1" max="256" placeholder="Ядра CPU">
+                <input type="number" id="ram_gb" value="32" min="1" max="2048" placeholder="ОЗУ (ГБ)">
+                <button type="submit" class="btn btn-primary">Сохранить</button>
+            </form>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Хост</th>
+                            <th>IP-адрес</th>
+                            <th>Назначение</th>
+                            <th>Среда</th>
+                            <th>Ресурсы</th>
+                            <th>Статус</th>
+                            <th>Управление</th>
+                        </tr>
+                    </thead>
+                    <tbody id="nodes-tbody"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-header">
+                <h2>Журнал инцидентов и оповещений (Webhook от Alertmanager)</h2>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Время (UTC)</th>
+                            <th>Событие / Алерт</th>
+                            <th>Уровень</th>
+                            <th>Статус</th>
+                            <th>Источник</th>
+                            <th>Описание</th>
+                        </tr>
+                    </thead>
+                    <tbody id="incidents-tbody"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>

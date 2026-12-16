@@ -1,0 +1,131 @@
+version: "3.8"
+
+services:
+  postgres:
+    image: localhost:5000/monitoring-postgres:latest
+    volumes:
+      - postgres_swarm_data:/var/lib/postgresql/data
+    networks:
+      - monitoring_net
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
+  cmdb-api:
+    image: localhost:5000/monitoring-cmdb-api:latest
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: enterprise_monitoring
+      DB_USER: monitor_admin
+      DB_PASSWORD: monitor_secret
+    networks:
+      - frontend_net
+      - monitoring_net
+    deploy:
+      replicas: 2
+      update_config:
+        parallelism: 1
+        delay: 10s
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  proxy:
+    image: localhost:5000/monitoring-proxy:latest
+    ports:
+      - "80:80"
+    networks:
+      - frontend_net
+    deploy:
+      replicas: 2
+      update_config:
+        parallelism: 1
+        delay: 5s
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+
+  node-exporter:
+    image: localhost:5000/monitoring-node-exporter:latest
+    ports:
+      - "9100:9100"
+    networks:
+      - monitoring_net
+    deploy:
+      mode: global
+      restart_policy:
+        condition: on-failure
+
+  prometheus:
+    image: localhost:5000/monitoring-prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - prometheus_swarm_data:/prometheus
+    networks:
+      - monitoring_net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
+  alertmanager:
+    image: localhost:5000/monitoring-alertmanager:latest
+    ports:
+      - "9093:9093"
+    networks:
+      - monitoring_net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  grafana:
+    image: localhost:5000/monitoring-grafana:latest
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_swarm_data:/var/lib/grafana
+    networks:
+      - frontend_net
+      - monitoring_net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
+networks:
+  frontend_net:
+    driver: overlay
+    attachable: true
+  monitoring_net:
+    driver: overlay
+    attachable: true
+
+volumes:
+  postgres_swarm_data:
+  prometheus_swarm_data:
+  grafana_swarm_data:

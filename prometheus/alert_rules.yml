@@ -1,0 +1,38 @@
+groups:
+  - name: enterprise_infrastructure_alerts
+    rules:
+      - alert: HighClusterCpuLoad
+        expr: enterprise_simulated_cpu_percent > 80
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Высокая загрузка ЦП в кластере предприятия"
+          description: "Загрузка ЦП достигла {{ $value }}%, что превышает критический порог 80%."
+
+      - alert: EnterpriseNodeOffline
+        expr: enterprise_nodes_offline > 0
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Обнаружены недоступные серверы предприятия"
+          description: "В реестре CMDB зафиксировано {{ $value }} узлов в статусе offline."
+
+      - alert: MonitoringTargetDown
+        expr: up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Сбой сбора метрик с сервиса {{ $labels.job }}"
+          description: "Экспортёр {{ $labels.instance }} (job={{ $labels.job }}) перестал отвечать."
+
+      - alert: HostHighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Высокое потребление ОЗУ на хосте"
+          description: "Использование оперативной памяти превысило 90%."

@@ -1,0 +1,126 @@
+name: Enterprise Monitoring CI/CD
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-push:
+    name: Сборка и публикация Docker-образов
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получение исходного кода
+        uses: actions/checkout@v4
+
+      - name: Настройка Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Проверка наличия секретов Docker Hub
+        id: check_secrets
+        run: |
+          if [ -n "${{ secrets.DOCKER_USERNAME }}" ] && [ -n "${{ secrets.DOCKER_PASSWORD }}" ]; then
+            echo "can_push=true" >> $GITHUB_OUTPUT
+          else
+            echo "can_push=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Авторизация в Docker Hub
+        if: steps.check_secrets.outputs.can_push == 'true' && github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Сборка и публикация всех 7 сервисов
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          CAN_PUSH: ${{ steps.check_secrets.outputs.can_push }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          SERVICES="postgres cmdb-api proxy node-exporter prometheus alertmanager grafana"
+          for svc in $SERVICES; do
+            echo "=== Сборка образа $svc ==="
+            if [ "$CAN_PUSH" = "true" ] && [ "$EVENT_NAME" != "pull_request" ]; then
+              TAG="${DOCKER_USERNAME}/monitoring-${svc}:latest"
+              docker build -t "$TAG" "./${svc}"
+              docker push "$TAG"
+            else
+              docker build -t "local/monitoring-${svc}:latest" "./${svc}"
+            fi
+          done
+
+  deploy-and-test:
+    name: Развёртывание и интеграционное тестирование
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    steps:
+      - name: Получение исходного кода
+        uses: actions/checkout@v4
+
+      - name: Проверка версии Docker Compose
+        run: docker compose version
+
+      - name: Деплой инфраструктуры (7 контейнеров)
+        run: |
+          docker compose -f docker-compose.yaml up -d --build
+          echo "Ожидание готовности сервисов (до 60 сек)..."
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:80/api/health >/dev/null 2>&1 && curl -fsS http://localhost:3000/api/health >/dev/null 2>&1; then
+              echo "Сервисы готовы на итерации $i"
+              break
+            fi
+            sleep 2
+          done
+          docker compose ps
+
+      - name: Проверка состояния всех 7 контейнеров
+        run: |
+          CONTAINERS="monitoring_postgres monitoring_cmdb_api monitoring_proxy monitoring_node_exporter monitoring_prometheus monitoring_alertmanager monitoring_grafana"
+          for c in $CONTAINERS; do
+            STATE=$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null || echo "false")
+            echo "Контейнер $c running=$STATE"
+            if [ "$STATE" != "true" ]; then
+              echo "Ошибка: контейнер $c не запущен!"
+              docker compose logs
+              docker compose down --volumes
+              exit 1
+            fi
+          done
+
+      - name: Интеграционное тестирование сетевого взаимодействия и эндпоинтов
+        run: |
+          echo "1. Проверка веб-портала через Nginx Proxy (порт 80):"
+          curl -fsS http://localhost:80/ | head -n 5
+
+          echo "2. Проверка межконтейнерного взаимодействия Proxy -> CMDB API -> PostgreSQL:"
+          curl -fsS http://localhost:80/api/health
+          echo ""
+          curl -fsS http://localhost:80/api/nodes
+          echo ""
+
+          echo "3. Проверка экспорта метрик CMDB API:"
+          curl -fsS http://localhost:80/metrics | grep enterprise_nodes_total
+
+          echo "4. Проверка Prometheus (порт 9090):"
+          curl -fsS http://localhost:9090/-/healthy
+          echo ""
+
+          echo "5. Проверка Alertmanager (порт 9093):"
+          curl -fsS http://localhost:9093/-/healthy
+          echo ""
+
+          echo "6. Проверка Grafana (порт 3000):"
+          curl -fsS http://localhost:3000/api/health
+          echo ""
+
+          echo "7. Проверка Node Exporter (порт 9100):"
+          curl -fsS http://localhost:9100/metrics | head -n 5
+
+      - name: Очистка тестового окружения
+        if: always()
+        run: docker compose -f docker-compose.yaml down --volumes
